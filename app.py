@@ -36,6 +36,8 @@ def build_vector_store(file_bytes: bytes):
 
     splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=150)
     chunks = splitter.split_documents(pages)
+    if not chunks:
+        return None  # scanned or empty PDF: no text to index
     return FAISS.from_documents(chunks, OpenAIEmbeddings(model="text-embedding-3-small"))
 
 
@@ -52,13 +54,25 @@ st.set_page_config(page_title="AI PDF Chatbot", page_icon="💬")
 st.title("💬 AI PDF Chatbot (RAG)")
 st.caption("Upload a PDF and ask questions about it.")
 
+if not os.getenv("OPENAI_API_KEY"):
+    st.error("OPENAI_API_KEY is missing. Add it to your .env file and restart the app.")
+    st.stop()
+
 uploaded = st.file_uploader("Upload a PDF", type="pdf")
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
 if uploaded:
+    # start a fresh chat when a different PDF is uploaded
+    if st.session_state.get("file_id") != uploaded.file_id:
+        st.session_state.file_id = uploaded.file_id
+        st.session_state.messages = []
+
     store = build_vector_store(uploaded.getvalue())
+    if store is None:
+        st.error("No text found in this PDF. Scanned image PDFs are not supported.")
+        st.stop()
 
     for msg in st.session_state.messages:
         with st.chat_message(msg["role"]):
